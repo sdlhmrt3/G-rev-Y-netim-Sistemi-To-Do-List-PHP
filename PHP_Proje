@@ -1,0 +1,1120 @@
+ 1. Veritabanı Yapısı;
+-- Görev Yönetim Sistemi Veritabanı
+-- Bu dosyayı phpMyAdmin'de çalıştırın
+
+-- Veritabanını oluştur
+CREATE DATABASE IF NOT EXISTS todo_system CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE todo_system;
+
+-- Kullanıcılar tablosu
+CREATE TABLE IF NOT EXISTS users (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    email VARCHAR(100) NOT NULL UNIQUE,
+    password VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_username (username),
+    INDEX idx_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Görevler tablosu
+CREATE TABLE IF NOT EXISTS todos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    description TEXT,
+    is_completed TINYINT(1) DEFAULT 0,
+    priority ENUM('low', 'medium', 'high') DEFAULT 'medium',
+    due_date DATE NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_user_id (user_id),
+    INDEX idx_is_completed (is_completed),
+    INDEX idx_priority (priority)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Test kullanıcısı ekle (Şifre: test123)
+INSERT INTO users (username, email, password) VALUES 
+('testuser', 'test@example.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi');
+
+-- Test görevleri ekle
+INSERT INTO todos (user_id, title, description, is_completed, priority, due_date) VALUES
+(1, 'Projeyi tamamla', 'PHP Todo List projesini bitir', 0, 'high', DATE_ADD(CURRENT_DATE, INTERVAL 3 DAY)),
+(1, 'Alışveriş yap', 'Süt, ekmek, yumurta al', 0, 'medium', CURRENT_DATE),
+(1, 'Kitap oku', 'Clean Code kitabını bitir', 1, 'low', DATE_SUB(CURRENT_DATE, INTERVAL 2 DAY));
+
+Veritabanı Bağlantı Dosyası
+<?php
+/**
+ * Veritabanı Bağlantı Ayarları
+ * Bu dosya tüm sayfalarda kullanılacak veritabanı bağlantısını sağlar
+ */
+
+// Oturum başlat (her sayfada gerekli)
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+// Veritabanı bilgileri
+define('DB_HOST', 'localhost');
+define('DB_USER', 'root');
+define('DB_PASS', ''); // XAMPP için boş, WAMP için 'root' olabilir
+define('DB_NAME', 'todo_system');
+
+// Veritabanı bağlantısı
+try {
+    $conn = new PDO(
+        "mysql:host=" . DB_HOST . ";dbname=" . DB_NAME . ";charset=utf8mb4",
+        DB_USER,
+        DB_PASS,
+        [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false
+        ]
+    );
+} catch(PDOException $e) {
+    die("Veritabanı bağlantı hatası: " . $e->getMessage());
+}
+
+// Kullanıcı giriş kontrolü için yardımcı fonksiyon
+function isLoggedIn() {
+    return isset($_SESSION['user_id']);
+}
+
+// Giriş yapmamış kullanıcıları yönlendir
+function requireLogin() {
+    if (!isLoggedIn()) {
+        header("Location: login.php");
+        exit();
+    }
+}
+
+// Giriş yapmış kullanıcıları yönlendir
+function requireGuest() {
+    if (isLoggedIn()) {
+        header("Location: dashboard.php");
+        exit();
+    }
+}
+
+// XSS koruması için çıktı temizleme
+function clean($string) {
+    return htmlspecialchars($string, ENT_QUOTES, 'UTF-8');
+}
+
+// Başarı mesajı göster
+function setSuccessMessage($message) {
+    $_SESSION['success_message'] = $message;
+}
+
+// Hata mesajı göster
+function setErrorMessage($message) {
+    $_SESSION['error_message'] = $message;
+}
+
+// Mesajları al ve temizle
+function getMessages() {
+    $messages = [];
+    if (isset($_SESSION['success_message'])) {
+        $messages['success'] = $_SESSION['success_message'];
+        unset($_SESSION['success_message']);
+    }
+    if (isset($_SESSION['error_message'])) {
+        $messages['error'] = $_SESSION['error_message'];
+        unset($_SESSION['error_message']);
+    }
+    return $messages;
+}
+?>
+
+2. Veritabanı Bağlantı Dosyası;
+<?php
+/**
+ * Veritabanı Bağlantı Ayarları
+ * Bu dosya tüm sayfalarda kullanılacak veritabanı bağlantısını sağlar
+ */
+
+// Oturum başlat (her sayfada gerekli)
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+// Veritabanı bilgileri
+define('DB_HOST', 'localhost');
+define('DB_USER', 'root');
+define('DB_PASS', ''); // XAMPP için boş, WAMP için 'root' olabilir
+define('DB_NAME', 'todo_system');
+
+// Veritabanı bağlantısı
+try {
+    $conn = new PDO(
+        "mysql:host=" . DB_HOST . ";dbname=" . DB_NAME . ";charset=utf8mb4",
+        DB_USER,
+        DB_PASS,
+        [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false
+        ]
+    );
+} catch(PDOException $e) {
+    die("Veritabanı bağlantı hatası: " . $e->getMessage());
+}
+
+// Kullanıcı giriş kontrolü için yardımcı fonksiyon
+function isLoggedIn() {
+    return isset($_SESSION['user_id']);
+}
+
+// Giriş yapmamış kullanıcıları yönlendir
+function requireLogin() {
+    if (!isLoggedIn()) {
+        header("Location: login.php");
+        exit();
+    }
+}
+
+// Giriş yapmış kullanıcıları yönlendir
+function requireGuest() {
+    if (isLoggedIn()) {
+        header("Location: dashboard.php");
+        exit();
+    }
+}
+
+// XSS koruması için çıktı temizleme
+function clean($string) {
+    return htmlspecialchars($string, ENT_QUOTES, 'UTF-8');
+}
+
+// Başarı mesajı göster
+function setSuccessMessage($message) {
+    $_SESSION['success_message'] = $message;
+}
+
+// Hata mesajı göster
+function setErrorMessage($message) {
+    $_SESSION['error_message'] = $message;
+}
+
+// Mesajları al ve temizle
+function getMessages() {
+    $messages = [];
+    if (isset($_SESSION['success_message'])) {
+        $messages['success'] = $_SESSION['success_message'];
+        unset($_SESSION['success_message']);
+    }
+    if (isset($_SESSION['error_message'])) {
+        $messages['error'] = $_SESSION['error_message'];
+        unset($_SESSION['error_message']);
+    }
+    return $messages;
+}
+?>
+
+3. Kullanıcı Kayıt Sayfası;
+<?php
+require_once 'config.php';
+requireGuest(); // Giriş yapmış kullanıcılar bu sayfaya giremez
+
+$errors = [];
+
+// Form gönderildiğinde
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $username = trim($_POST['username'] ?? '');
+    $email = trim($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
+    $password_confirm = $_POST['password_confirm'] ?? '';
+    
+    // Validasyon
+    if (empty($username)) {
+        $errors[] = "Kullanıcı adı gereklidir.";
+    } elseif (strlen($username) < 3) {
+        $errors[] = "Kullanıcı adı en az 3 karakter olmalıdır.";
+    } elseif (!preg_match('/^[a-zA-Z0-9_]+$/', $username)) {
+        $errors[] = "Kullanıcı adı sadece harf, rakam ve alt çizgi içermelidir.";
+    }
+    
+    if (empty($email)) {
+        $errors[] = "E-posta adresi gereklidir.";
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $errors[] = "Geçerli bir e-posta adresi giriniz.";
+    }
+    
+    if (empty($password)) {
+        $errors[] = "Şifre gereklidir.";
+    } elseif (strlen($password) < 6) {
+        $errors[] = "Şifre en az 6 karakter olmalıdır.";
+    }
+    
+    if ($password !== $password_confirm) {
+        $errors[] = "Şifreler eşleşmiyor.";
+    }
+    
+    // Kullanıcı adı veya e-posta kontrolü
+    if (empty($errors)) {
+        try {
+            $stmt = $conn->prepare("SELECT id FROM users WHERE username = ? OR email = ?");
+            $stmt->execute([$username, $email]);
+            
+            if ($stmt->fetch()) {
+                $errors[] = "Bu kullanıcı adı veya e-posta zaten kullanılıyor.";
+            }
+        } catch(PDOException $e) {
+            $errors[] = "Bir hata oluştu. Lütfen tekrar deneyin.";
+        }
+    }
+    
+    // Hata yoksa kayıt yap
+    if (empty($errors)) {
+        try {
+            $hashed_password = password_hash($password, PASSWORD_DEFAULT);
+            
+            $stmt = $conn->prepare("INSERT INTO users (username, email, password) VALUES (?, ?, ?)");
+            $stmt->execute([$username, $email, $hashed_password]);
+            
+            setSuccessMessage("Kayıt başarılı! Şimdi giriş yapabilirsiniz.");
+            header("Location: login.php");
+            exit();
+        } catch(PDOException $e) {
+            $errors[] = "Kayıt sırasında bir hata oluştu.";
+        }
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kayıt Ol - Görev Yönetim Sistemi</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    <style>
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+        }
+        .register-card {
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-md-6 col-lg-5">
+                <div class="card register-card">
+                    <div class="card-body p-5">
+                        <div class="text-center mb-4">
+                            <i class="bi bi-person-plus-fill text-primary" style="font-size: 3rem;"></i>
+                            <h2 class="mt-3">Kayıt Ol</h2>
+                            <p class="text-muted">Görev yönetim sistemine hoş geldiniz</p>
+                        </div>
+                        
+                        <?php if (!empty($errors)): ?>
+                            <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                                <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                                <ul class="mb-0">
+                                    <?php foreach($errors as $error): ?>
+                                        <li><?= clean($error) ?></li>
+                                    <?php endforeach; ?>
+                                </ul>
+                                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                            </div>
+                        <?php endif; ?>
+                        
+                        <form method="POST" action="">
+                            <div class="mb-3">
+                                <label for="username" class="form-label">
+                                    <i class="bi bi-person"></i> Kullanıcı Adı
+                                </label>
+                                <input type="text" class="form-control" id="username" name="username" 
+                                       value="<?= clean($_POST['username'] ?? '') ?>" required>
+                                <div class="form-text">En az 3 karakter, sadece harf, rakam ve alt çizgi</div>
+                            </div>
+                            
+                            <div class="mb-3">
+                                <label for="email" class="form-label">
+                                    <i class="bi bi-envelope"></i> E-posta
+                                </label>
+                                <input type="email" class="form-control" id="email" name="email" 
+                                       value="<?= clean($_POST['email'] ?? '') ?>" required>
+                            </div>
+                            
+                            <div class="mb-3">
+                                <label for="password" class="form-label">
+                                    <i class="bi bi-lock"></i> Şifre
+                                </label>
+                                <input type="password" class="form-control" id="password" name="password" required>
+                                <div class="form-text">En az 6 karakter</div>
+                            </div>
+                            
+                            <div class="mb-4">
+                                <label for="password_confirm" class="form-label">
+                                    <i class="bi bi-lock-fill"></i> Şifre Tekrar
+                                </label>
+                                <input type="password" class="form-control" id="password_confirm" 
+                                       name="password_confirm" required>
+                            </div>
+                            
+                            <button type="submit" class="btn btn-primary w-100 py-2 mb-3">
+                                <i class="bi bi-person-check"></i> Kayıt Ol
+                            </button>
+                            
+                            <div class="text-center">
+                                <p class="mb-0">Zaten hesabınız var mı? 
+                                    <a href="login.php" class="text-decoration-none">Giriş Yap</a>
+                                </p>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
+
+4. Kullanıcı Giriş Sayfası
+<?php
+require_once 'config.php';
+requireGuest(); // Giriş yapmış kullanıcılar bu sayfaya giremez
+
+$error = '';
+$messages = getMessages();
+
+// Form gönderildiğinde
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $username = trim($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
+    
+    if (empty($username) || empty($password)) {
+        $error = "Kullanıcı adı ve şifre gereklidir.";
+    } else {
+        try {
+            $stmt = $conn->prepare("SELECT id, username, password FROM users WHERE username = ? OR email = ?");
+            $stmt->execute([$username, $username]);
+            $user = $stmt->fetch();
+            
+            if ($user && password_verify($password, $user['password'])) {
+                // Giriş başarılı
+                $_SESSION['user_id'] = $user['id'];
+                $_SESSION['username'] = $user['username'];
+                
+                setSuccessMessage("Hoş geldiniz, " . $user['username'] . "!");
+                header("Location: dashboard.php");
+                exit();
+            } else {
+                $error = "Kullanıcı adı veya şifre hatalı.";
+            }
+        } catch(PDOException $e) {
+            $error = "Bir hata oluştu. Lütfen tekrar deneyin.";
+        }
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Giriş Yap - Görev Yönetim Sistemi</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    <style>
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+        }
+        .login-card {
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-md-6 col-lg-5">
+                <div class="card login-card">
+                    <div class="card-body p-5">
+                        <div class="text-center mb-4">
+                            <i class="bi bi-clipboard-check-fill text-primary" style="font-size: 3rem;"></i>
+                            <h2 class="mt-3">Giriş Yap</h2>
+                            <p class="text-muted">Görevlerinizi yönetmeye başlayın</p>
+                        </div>
+                        
+                        <?php if (isset($messages['success'])): ?>
+                            <div class="alert alert-success alert-dismissible fade show" role="alert">
+                                <i class="bi bi-check-circle-fill me-2"></i>
+                                <?= clean($messages['success']) ?>
+                                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                            </div>
+                        <?php endif; ?>
+                        
+                        <?php if (!empty($error)): ?>
+                            <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                                <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                                <?= clean($error) ?>
+                                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                            </div>
+                        <?php endif; ?>
+                        
+                        <form method="POST" action="">
+                            <div class="mb-3">
+                                <label for="username" class="form-label">
+                                    <i class="bi bi-person"></i> Kullanıcı Adı veya E-posta
+                                </label>
+                                <input type="text" class="form-control" id="username" name="username" 
+                                       value="<?= clean($_POST['username'] ?? '') ?>" required autofocus>
+                            </div>
+                            
+                            <div class="mb-4">
+                                <label for="password" class="form-label">
+                                    <i class="bi bi-lock"></i> Şifre
+                                </label>
+                                <input type="password" class="form-control" id="password" name="password" required>
+                            </div>
+                            
+                            <button type="submit" class="btn btn-primary w-100 py-2 mb-3">
+                                <i class="bi bi-box-arrow-in-right"></i> Giriş Yap
+                            </button>
+                            
+                            <div class="text-center">
+                                <p class="mb-0">Hesabınız yok mu? 
+                                    <a href="register.php" class="text-decoration-none">Kayıt Ol</a>
+                                </p>
+                            </div>
+                        </form>
+                        
+                        <hr class="my-4">
+                        
+                        <div class="alert alert-info mb-0">
+                            <strong><i class="bi bi-info-circle"></i> Test Hesabı:</strong><br>
+                            Kullanıcı: <code>testuser</code><br>
+                            Şifre: <code>test123</code>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
+
+5. Ana Görev Yönetim Sayfası (Dashboard)
+<?php
+require_once 'config.php';
+requireLogin(); // Sadece giriş yapmış kullanıcılar görebilir
+
+$messages = getMessages();
+$user_id = $_SESSION['user_id'];
+$username = $_SESSION['username'];
+
+// Filtreleme parametreleri
+$filter = $_GET['filter'] ?? 'all';
+$search = trim($_GET['search'] ?? '');
+
+// Görevleri veritabanından çek
+try {
+    $sql = "SELECT * FROM todos WHERE user_id = ?";
+    $params = [$user_id];
+    
+    // Filtreler
+    if ($filter === 'active') {
+        $sql .= " AND is_completed = 0";
+    } elseif ($filter === 'completed') {
+        $sql .= " AND is_completed = 1";
+    }
+    
+    // Arama
+    if (!empty($search)) {
+        $sql .= " AND (title LIKE ? OR description LIKE ?)";
+        $search_term = "%$search%";
+        $params[] = $search_term;
+        $params[] = $search_term;
+    }
+    
+    $sql .= " ORDER BY is_completed ASC, priority DESC, due_date ASC, created_at DESC";
+    
+    $stmt = $conn->prepare($sql);
+    $stmt->execute($params);
+    $todos = $stmt->fetchAll();
+    
+    // İstatistikler
+    $stmt = $conn->prepare("SELECT 
+        COUNT(*) as total,
+        SUM(is_completed = 0) as active,
+        SUM(is_completed = 1) as completed
+        FROM todos WHERE user_id = ?");
+    $stmt->execute([$user_id]);
+    $stats = $stmt->fetch();
+} catch(PDOException $e) {
+    $error = "Görevler yüklenirken bir hata oluştu.";
+    $todos = [];
+    $stats = ['total' => 0, 'active' => 0, 'completed' => 0];
+}
+
+// Öncelik renkleri
+function getPriorityBadge($priority) {
+    $badges = [
+        'high' => '<span class="badge bg-danger">Yüksek</span>',
+        'medium' => '<span class="badge bg-warning text-dark">Orta</span>',
+        'low' => '<span class="badge bg-info">Düşük</span>'
+    ];
+    return $badges[$priority] ?? '';
+}
+
+// Tarih formatı
+function formatDate($date) {
+    if (empty($date)) return '';
+    $timestamp = strtotime($date);
+    $today = strtotime('today');
+    $tomorrow = strtotime('tomorrow');
+    
+    if ($timestamp < $today) {
+        return '<span class="text-danger"><i class="bi bi-exclamation-circle"></i> ' . date('d.m.Y', $timestamp) . '</span>';
+    } elseif ($timestamp == $today) {
+        return '<span class="text-warning"><i class="bi bi-clock"></i> Bugün</span>';
+    } elseif ($timestamp == $tomorrow) {
+        return '<span class="text-info"><i class="bi bi-calendar-event"></i> Yarın</span>';
+    } else {
+        return '<span class="text-muted"><i class="bi bi-calendar3"></i> ' . date('d.m.Y', $timestamp) . '</span>';
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Görev Paneli - <?= clean($username) ?></title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    <style>
+        body {
+            background-color: #f8f9fa;
+        }
+        .todo-card {
+            transition: all 0.3s ease;
+            border-left: 4px solid transparent;
+        }
+        .todo-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .todo-card.priority-high {
+            border-left-color: #dc3545;
+        }
+        .todo-card.priority-medium {
+            border-left-color: #ffc107;
+        }
+        .todo-card.priority-low {
+            border-left-color: #0dcaf0;
+        }
+        .todo-card.completed {
+            opacity: 0.7;
+            background-color: #f8f9fa;
+        }
+        .todo-card.completed .card-title {
+            text-decoration: line-through;
+            color: #6c757d;
+        }
+        .stat-card {
+            border-radius: 10px;
+            transition: transform 0.2s;
+        }
+        .stat-card:hover {
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body>
+    <!-- Navbar -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="dashboard.php">
+                <i class="bi bi-clipboard-check"></i> Görev Yönetimi
+            </a>
+            <div class="d-flex align-items-center">
+                <span class="navbar-text text-white me-3">
+                    <i class="bi bi-person-circle"></i> <?= clean($username) ?>
+                </span>
+                <a href="logout.php" class="btn btn-outline-light btn-sm">
+                    <i class="bi bi-box-arrow-right"></i> Çıkış
+                </a>
+            </div>
+        </div>
+    </nav>
+    
+    <div class="container mt-4">
+        <!-- Mesajlar -->
+        <?php if (isset($messages['success'])): ?>
+            <div class="alert alert-success alert-dismissible fade show" role="alert">
+                <i class="bi bi-check-circle-fill me-2"></i>
+                <?= clean($messages['success']) ?>
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        <?php endif; ?>
+        
+        <?php if (isset($messages['error'])): ?>
+            <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                <?= clean($messages['error']) ?>
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        <?php endif; ?>
+        
+        <!-- İstatistikler -->
+        <div class="row mb-4">
+            <div class="col-md-4 mb-3">
+                <div class="card stat-card bg-primary text-white">
+                    <div class="card-body text-center">
+                        <i class="bi bi-list-task" style="font-size: 2rem;"></i>
+                        <h3 class="mt-2"><?= $stats['total'] ?></h3>
+                        <p class="mb-0">Toplam Görev</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card stat-card bg-warning text-dark">
+                    <div class="card-body text-center">
+                        <i class="bi bi-hourglass-split" style="font-size: 2rem;"></i>
+                        <h3 class="mt-2"><?= $stats['active'] ?></h3>
+                        <p class="mb-0">Aktif Görev</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card stat-card bg-success text-white">
+                    <div class="card-body text-center">
+                        <i class="bi bi-check-circle" style="font-size: 2rem;"></i>
+                        <h3 class="mt-2"><?= $stats['completed'] ?></h3>
+                        <p class="mb-0">Tamamlanan</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Filtreler ve Yeni Görev Butonu -->
+        <div class="card mb-4">
+            <div class="card-body">
+                <div class="row align-items-center">
+                    <div class="col-md-6 mb-3 mb-md-0">
+                        <form method="GET" action="" class="d-flex gap-2">
+                            <input type="text" name="search" class="form-control" 
+                                   placeholder="Görev ara..." value="<?= clean($search) ?>">
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-search"></i>
+                            </button>
+                            <?php if (!empty($search)): ?>
+                                <a href="dashboard.php" class="btn btn-secondary">
+                                    <i class="bi bi-x"></i>
+                                </a>
+                            <?php endif; ?>
+                        </form>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="btn-group w-100" role="group">
+                            <a href="?filter=all" class="btn btn-outline-primary <?= $filter === 'all' ? 'active' : '' ?>">
+                                Tümü
+                            </a>
+                            <a href="?filter=active" class="btn btn-outline-warning <?= $filter === 'active' ? 'active' : '' ?>">
+                                Aktif
+                            </a>
+                            <a href="?filter=completed" class="btn btn-outline-success <?= $filter === 'completed' ? 'active' : '' ?>">
+                                Tamamlanan
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-3">
+                    <button type="button" class="btn btn-success w-100" data-bs-toggle="modal" data-bs-target="#addTodoModal">
+                        <i class="bi bi-plus-circle"></i> Yeni Görev Ekle
+                    </button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Görev Listesi -->
+        <?php if (empty($todos)): ?>
+            <div class="text-center py-5">
+                <i class="bi bi-inbox text-muted" style="font-size: 4rem;"></i>
+                <h4 class="text-muted mt-3">Henüz görev eklemediniz</h4>
+                <p class="text-muted">Yukarıdaki butona tıklayarak ilk görevinizi ekleyin!</p>
+            </div>
+        <?php else: ?>
+            <div class="row">
+                <?php foreach($todos as $todo): ?>
+                    <div class="col-md-6 col-lg-4 mb-3">
+                        <div class="card todo-card priority-<?= $todo['priority'] ?> <?= $todo['is_completed'] ? 'completed' : '' ?> h-100">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                    <h5 class="card-title mb-0"><?= clean($todo['title']) ?></h5>
+                                    <?= getPriorityBadge($todo['priority']) ?>
+                                </div>
+                                
+                                <?php if (!empty($todo['description'])): ?>
+                                    <p class="card-text text-muted small"><?= clean($todo['description']) ?></p>
+                                <?php endif; ?>
+                                
+                                <?php if (!empty($todo['due_date'])): ?>
+                                    <p class="card-text small mb-3">
+                                        <?= formatDate($todo['due_date']) ?>
+                                    </p>
+                                <?php endif; ?>
+                                
+                                <div class="d-flex gap-2">
+                                    <?php if (!$todo['is_completed']): ?>
+                                        <a href="complete_todo.php?id=<?= $todo['id'] ?>" 
+                                           class="btn btn-sm btn-success flex-fill"
+                                           onclick="return confirm('Bu görevi tamamlandı olarak işaretlemek istediğinize emin misiniz?')">
+                                            <i class="bi bi-check2"></i> Tamamla
+                                        </a>
+                                    <?php else: ?>
+                                        <a href="uncomplete_todo.php?id=<?= $todo['id'] ?>" 
+                                           class="btn btn-sm btn-warning flex-fill">
+                                            <i class="bi bi-arrow-counterclockwise"></i> Geri Al
+                                        </a>
+                                    <?php endif; ?>
+                                    
+                                    <button type="button" class="btn btn-sm btn-primary" 
+                                            data-bs-toggle="modal" 
+                                            data-bs-target="#editTodoModal<?= $todo['id'] ?>">
+                                        <i class="bi bi-pencil"></i>
+                                    </button>
+                                    
+                                    <a href="delete_todo.php?id=<?= $todo['id'] ?>" 
+                                       class="btn btn-sm btn-danger"
+                                       onclick="return confirm('Bu görevi silmek istediğinize emin misiniz?')">
+                                        <i class="bi bi-trash"></i>
+                                    </a>
+                                </div>
+                            </div>
+                            <div class="card-footer text-muted small">
+                                <i class="bi bi-clock"></i> <?= date('d.m.Y H:i', strtotime($todo['created_at'])) ?>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Düzenleme Modalı -->
+                    <div class="modal fade" id="editTodoModal<?= $todo['id'] ?>" tabindex="-1">
+                        <div class="modal-dialog">
+                            <div class="modal-content">
+                                <form method="POST" action="update_todo.php">
+                                    <input type="hidden" name="id" value="<?= $todo['id'] ?>">
+                                    <div class="modal-header">
+                                        <h5 class="modal-title">Görevi Düzenle</h5>
+                                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                    </div>
+                                    <div class="modal-body">
+                                        <div class="mb-3">
+                                            <label class="form-label">Başlık</label>
+                                            <input type="text" class="form-control" name="title" 
+                                                   value="<?= clean($todo['title']) ?>" required>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label">Açıklama</label>
+                                            <textarea class="form-control" name="description" 
+                                                      rows="3"><?= clean($todo['description']) ?></textarea>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label">Öncelik</label>
+                                            <select class="form-select" name="priority">
+                                                <option value="low" <?= $todo['priority'] === 'low' ? 'selected' : '' ?>>Düşük</option>
+                                                <option value="medium" <?= $todo['priority'] === 'medium' ? 'selected' : '' ?>>Orta</option>
+                                                <option value="high" <?= $todo['priority'] === 'high' ? 'selected' : '' ?>>Yüksek</option>
+                                            </select>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label">Son Tarih</label>
+                                            <input type="date" class="form-control" name="due_date" 
+                                                   value="<?= $todo['due_date'] ?>">
+                                        </div>
+                                    </div>
+                                    <div class="modal-footer">
+                                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">İptal</button>
+                                        <button type="submit" class="btn btn-primary">Kaydet</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </div>
+    
+    <!-- Yeni Görev Ekleme Modalı -->
+    <div class="modal fade" id="addTodoModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form method="POST" action="add_todo.php">
+                    <div class="modal-header bg-success text-white">
+                        <h5 class="modal-title">
+                            <i class="bi bi-plus-circle"></i> Yeni Görev Ekle
+                        </h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label">Başlık *</label>
+                            <input type="text" class="form-control" name="title" 
+                                   placeholder="Görev başlığı..." required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Açıklama</label>
+                            <textarea class="form-control" name="description" rows="3" 
+                                      placeholder="Görev detayları..."></textarea>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Öncelik</label>
+                            <select class="form-select" name="priority">
+                                <option value="low">Düşük</option>
+                                <option value="medium" selected>Orta</option>
+                                <option value="high">Yüksek</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Son Tarih</label>
+                            <input type="date" class="form-control" name="due_date" 
+                                   min="<?= date('Y-m-d') ?>">
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">İptal</button>
+                        <button type="submit" class="btn btn-success">
+                            <i class="bi bi-plus"></i> Ekle
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
+
+6. Görev İşlemleri Dosyaları
+<?php
+require_once 'config.php';
+requireLogin();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user_id = $_SESSION['user_id'];
+    $title = trim($_POST['title'] ?? '');
+    $description = trim($_POST['description'] ?? '');
+    $priority = $_POST['priority'] ?? 'medium';
+    $due_date = $_POST['due_date'] ?? null;
+    
+    // Validasyon
+    if (empty($title)) {
+        setErrorMessage("Görev başlığı boş olamaz.");
+        header("Location: dashboard.php");
+        exit();
+    }
+    
+    // Öncelik kontrolü
+    if (!in_array($priority, ['low', 'medium', 'high'])) {
+        $priority = 'medium';
+    }
+    
+    // Tarih kontrolü
+    if (!empty($due_date)) {
+        $date = DateTime::createFromFormat('Y-m-d', $due_date);
+        if (!$date) {
+            $due_date = null;
+        }
+    } else {
+        $due_date = null;
+    }
+    
+    try {
+        $stmt = $conn->prepare("INSERT INTO todos (user_id, title, description, priority, due_date) 
+                                VALUES (?, ?, ?, ?, ?)");
+        $stmt->execute([$user_id, $title, $description, $priority, $due_date]);
+        
+        setSuccessMessage("Görev başarıyla eklendi!");
+    } catch(PDOException $e) {
+        setErrorMessage("Görev eklenirken bir hata oluştu.");
+    }
+}
+
+header("Location: dashboard.php");
+exit();
+?>
+
+7. Çıkış Dosyası
+<?php
+require_once 'config.php';
+
+// Session'ı temizle
+session_unset();
+session_destroy();
+
+// Yeni session başlat ve mesaj ekle
+session_start();
+setSuccessMessage("Başarıyla çıkış yaptınız!");
+
+header("Location: login.php");
+exit();
+?>
+
+8. Ana Sayfa (Index);
+<?php
+require_once 'config.php';
+
+// Giriş yapmış kullanıcıyı dashboard'a yönlendir
+if (isLoggedIn()) {
+    header("Location: dashboard.php");
+    exit();
+}
+?>
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Görev Yönetim Sistemi</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    <style>
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+        }
+        .hero-card {
+            border-radius: 20px;
+            box-shadow: 0 15px 40px rgba(0,0,0,0.3);
+            backdrop-filter: blur(10px);
+            background: rgba(255, 255, 255, 0.95);
+        }
+        .feature-icon {
+            font-size: 3rem;
+            color: #667eea;
+        }
+        .feature-card {
+            transition: transform 0.3s;
+            border-radius: 15px;
+        }
+        .feature-card:hover {
+            transform: translateY(-10px);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-lg-10">
+                <div class="hero-card p-5">
+                    <div class="text-center mb-5">
+                        <i class="bi bi-clipboard-check-fill" style="font-size: 5rem; color: #667eea;"></i>
+                        <h1 class="display-4 fw-bold mt-3">Görev Yönetim Sistemi</h1>
+                        <p class="lead text-muted">Görevlerinizi kolayca organize edin ve takip edin</p>
+                        <div class="d-flex gap-3 justify-content-center mt-4">
+                            <a href="login.php" class="btn btn-primary btn-lg px-5">
+                                <i class="bi bi-box-arrow-in-right"></i> Giriş Yap
+                            </a>
+                            <a href="register.php" class="btn btn-outline-primary btn-lg px-5">
+                                <i class="bi bi-person-plus"></i> Kayıt Ol
+                            </a>
+                        </div>
+                    </div>
+                    
+                    <hr class="my-5">
+                    
+                    <div class="row g-4">
+                        <div class="col-md-4">
+                            <div class="card feature-card text-center p-4 h-100 border-0 shadow-sm">
+                                <i class="bi bi-shield-check feature-icon"></i>
+                                <h5 class="mt-3">Güvenli</h5>
+                                <p class="text-muted">Şifreleriniz güvenli bir şekilde şifrelenir ve saklanır</p>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="card feature-card text-center p-4 h-100 border-0 shadow-sm">
+                                <i class="bi bi-speedometer2 feature-icon"></i>
+                                <h5 class="mt-3">Hızlı</h5>
+                                <p class="text-muted">Görevlerinizi anında ekleyin, düzenleyin ve yönetin</p>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="card feature-card text-center p-4 h-100 border-0 shadow-sm">
+                                <i class="bi bi-phone feature-icon"></i>
+                                <h5 class="mt-3">Responsive</h5>
+                                <p class="text-muted">Tüm cihazlarda mükemmel çalışır</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="mt-5 p-4 bg-light rounded">
+                        <h5 class="mb-3"><i class="bi bi-star-fill text-warning"></i> Özellikler</h5>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <ul class="list-unstyled">
+                                    <li class="mb-2"><i class="bi bi-check-circle-fill text-success"></i> Görev ekleme, düzenleme ve silme</li>
+                                    <li class="mb-2"><i class="bi bi-check-circle-fill text-success"></i> Öncelik seviyeleri</li>
+                                    <li class="mb-2"><i class="bi bi-check-circle-fill text-success"></i> Son tarih belirleme</li>
+                                </ul>
+                            </div>
+                            <div class="col-md-6">
+                                <ul class="list-unstyled">
+                                    <li class="mb-2"><i class="bi bi-check-circle-fill text-success"></i> Görev filtreleme</li>
+                                    <li class="mb-2"><i class="bi bi-check-circle-fill text-success"></i> Arama özelliği</li>
+                                    <li class="mb-2"><i class="bi bi-check-circle-fill text-success"></i> İstatistikler</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
+
+
+Kullanıcı Adı: testuser
+Şifre: test123
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
